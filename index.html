@@ -591,6 +591,7 @@ body{position:relative;}
     <div class="p-list" id="p-list"></div>
 
     <button class="save-btn" onclick="saveAllPhotos()" style="margin-top:16px;">更新照片</button>
+    <button class="save-btn" onclick="resetPhotos()" style="margin-top:8px;background:#e8d5c4;color:#6b3a20;font-size:12px;">🔄 重置為預設照片</button>
     <div class="save-ok" id="photo-save-ok"></div>
 
     <div class="hint-box">
@@ -613,7 +614,7 @@ body{position:relative;}
 </div>
 
 <!-- ═══ 音樂 FAB ═══ -->
-<audio id="bgm" loop preload="auto" playsinline src="music.mp3"></audio>
+<audio id="bgm" loop preload="auto" playsinline src="LOVEM.mp3"></audio>
 <button id="music-fab" class="muted" onclick="toggleMusic()" title="播放/暫停音樂">🎵</button>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/firebase/10.12.2/firebase-app-compat.min.js"></script>
@@ -653,7 +654,7 @@ var DEFAULT_CFG = {
   storyIntro:'',
   closing:'感謝您一路以來的關心與祝福\n您的蒞臨 是我們最大的榮幸\n期待在最美好的日子與您相見',
   sign:'With love, 勛凱 & 恩懿',
-  music:'music.mp3',
+  music:'LOVEM.mp3',
   heroSpeed:'4.5',chibi:'',adminPwd:''
 };
 
@@ -752,7 +753,12 @@ function refreshMainPhotos(){
   var photos=getPhotos().filter(function(p){return p.section==='hero'});
   ['s0-img','s1-img','s2-img'].forEach(function(id,i){
     var el=document.getElementById(id);
-    if(el) el.src=photos[i]?photos[i].url:'';
+    if(el){
+      if(photos[i]&&photos[i].url){
+        el.src=photos[i].url;
+        el.onerror=function(){this.onerror=null;this.src=DEFAULT_PHOTOS[i]?DEFAULT_PHOTOS[i].url:'';};
+      }else{el.src='';}
+    }
     var slide=document.getElementById('s'+i);
     if(slide) slide.style.display=photos[i]?'':'none';
   });
@@ -778,7 +784,7 @@ function renderGallery(){
   if(!gallery.length){el.innerHTML='';return;}
   el.innerHTML='<div class="ms-wrap">'+gallery.map(function(p){
     return '<div class="ms-item" onclick="openViewer(\''+p.url.replace(/'/g,"\\'")+'\',\''+((p.caption||'').replace(/'/g,"\\'"))+'\')">'+
-      '<img src="'+p.url+'" alt="" loading="lazy">'+
+      '<img src="'+p.url+'" alt="" loading="lazy" onerror="this.style.display=\'none\'">'+
       (p.caption?'<div class="ms-cap">'+p.caption+'</div>':'')+
       '</div>';
   }).join('')+'</div>';
@@ -858,6 +864,29 @@ async function uploadPhotos(e){
 function moveSection(id,sec){
   if(db){db.collection(COL).doc(id).update({section:sec}).catch(function(e){alert('移動失敗')});}
   else{var p=photosCache.find(function(x){return x.id===id});if(p){p.section=sec;refreshAll();renderAdminList();}}
+}
+
+function resetPhotos(){
+  if(!confirm('確定要重置所有照片為預設照片嗎？\n（現有照片將被清除）'))return;
+  if(db){
+    db.collection(COL).get().then(function(snap){
+      var batch=db.batch();
+      snap.docs.forEach(function(d){batch.delete(d.ref)});
+      return batch.commit();
+    }).then(function(){
+      DEFAULT_PHOTOS.forEach(function(p,i){
+        db.collection(COL).doc(p.id).set({url:p.url,caption:p.caption||'',section:p.section||'hero',order:p.order||i}).catch(function(){});
+      });
+      photosCache=[...DEFAULT_PHOTOS];
+      refreshAll();
+      renderAdminList();
+      alert('已重置為預設照片');
+    }).catch(function(e){alert('重置失敗: '+e.message)});
+  }else{
+    photosCache=[...DEFAULT_PHOTOS];
+    refreshAll();
+    renderAdminList();
+  }
 }
 
 function delPhoto(id){
@@ -952,6 +981,8 @@ function applyConfig(){
   el=document.getElementById('invite-msg');if(el)el.innerHTML=cfg.invite.replace(/\n/g,'<br>');
   el=document.getElementById('closing-msg');if(el)el.innerHTML=cfg.closing.replace(/\n/g,'<br>');
   el=document.getElementById('closing-sign');if(el)el.innerHTML=cfg.sign;
+  // 修正舊設定中的音樂檔名
+  if(cfg.music==='music.mp3') cfg.music='LOVEM.mp3';
   el=document.getElementById('bgm');if(el&&cfg.music&&el.getAttribute('src')!==cfg.music){el.setAttribute('src',cfg.music);el.load();}
   // 倒數目標
   var dp=cfg.date.split('.');
@@ -1122,6 +1153,7 @@ if(db){
     refreshAll();
   },function(err){
     console.warn('Photos offline:',err.message);
+    if(!photosCache.length) photosCache=[...DEFAULT_PHOTOS];
     refreshAll();
   });
 }
